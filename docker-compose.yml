@@ -1,0 +1,14 @@
+version: "3.8"
+services:
+  recommender_app:
+    build:
+      dockerfile: Dockerfile
+    container_name: recommender_app
+    ports:
+      - "8888:8888"
+    networks:
+      - laravel
+
+networks:
+  laravel:
+    external: true
