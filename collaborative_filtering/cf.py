@@ -1,5 +1,6 @@
 import pandas as pd
 from surprise import Dataset, Reader, KNNBasic
+from surprise.model_selection import cross_validate
 import pickle
 import logging
 
@@ -7,12 +8,106 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 class CollaborativeFiltering:
+
+    
     def __init__(self):
         self.df = pd.DataFrame()
         self.model = None
         self.trainset = None
         self.all_places = []
         logger.info("CollaborativeFiltering instance initialized.")
+
+    # random_state: gunakan int; None artinya tidak mengatur seed. (Hindari syntax PEP604 agar kompatibel Python<3.10)
+    def evaluate_model(self, k=30, cv=5, random_state=42, use_manual=False):
+        """
+        Evaluasi KNN collaborative filtering dengan cross-validation.
+        Mengembalikan dict berisi 'test_rmse', 'test_mae', 'fit_time', 'test_time'
+        (sesuai output surprise.cross_validate), sehingga bisa diakses seperti:
+        results['test_rmse'][i], results['test_mae'][i], dst.
+        """
+        if self.df is None or self.df.empty:
+            logger.error("DataFrame kosong. Set self.df terlebih dahulu sebelum evaluasi.")
+            return None
+
+        # Pastikan kolom yang diperlukan ada
+        required_cols = {'user_id', 'boarding_house_id', 'rating'}
+        if not required_cols.issubset(self.df.columns):
+            missing = required_cols - set(self.df.columns)
+            logger.error(f"Kolom hilang untuk evaluasi: {missing}")
+            return None
+
+        # Bersihkan data minimal (hapus baris NaN & pastikan tipe yang stabil)
+        df_eval = self.df[['user_id', 'boarding_house_id', 'rating']].dropna().copy()
+        # Surprise bisa pakai raw id (string/angka), tapi konsisten itu penting
+        df_eval['user_id'] = df_eval['user_id'].astype(str)
+        df_eval['boarding_house_id'] = df_eval['boarding_house_id'].astype(str)
+        try:
+            df_eval['rating'] = pd.to_numeric(df_eval['rating'])
+        except Exception as e:
+            logger.error(f"Gagal konversi rating ke numerik: {e}")
+            return None
+
+        # Reader berdasarkan skala rating aktual
+        min_r = float(df_eval['rating'].min())
+        max_r = float(df_eval['rating'].max())
+        if min_r == max_r:
+            logger.error("Skala rating tidak valid (semua rating sama).")
+            return None
+
+        reader = Reader(rating_scale=(min_r, max_r))
+        data = Dataset.load_from_df(df_eval[['user_id', 'boarding_house_id', 'rating']], reader)
+
+        # Konfigurasi KNN (user-based cosine), set k dari argumen
+        sim_options = {'name': 'cosine', 'user_based': True}
+        logger.info(f"Mulai cross-validate: KNNBasic user_based=True, k={k}, cv={cv}, rating_scale=({min_r}, {max_r}), random_state={random_state}")
+
+        if not use_manual:
+            algo = KNNBasic(k=k, min_k=1, sim_options=sim_options, verbose=False)
+            results = cross_validate(
+                algo,
+                data=data,
+                measures=['RMSE', 'MAE'],
+                cv=cv,
+                verbose=False
+            )
+        else:
+            # Manual KFold for reproducibility and custom stats
+            from surprise.model_selection import KFold
+            import time, math
+            from statistics import mean
+            kf = KFold(n_splits=cv, random_state=random_state, shuffle=True)
+            results = { 'test_rmse': [], 'test_mae': [], 'fit_time': [], 'test_time': [] }
+            for fold_i, (trainset, testset) in enumerate(kf.split(data)):
+                algo = KNNBasic(k=k, min_k=1, sim_options=sim_options, verbose=False)
+                t0 = time.time()
+                algo.fit(trainset)
+                fit_t = time.time() - t0
+                t1 = time.time()
+                preds = algo.test(testset)
+                test_t = time.time() - t1
+                abs_err = [abs(p.r_ui - p.est) for p in preds]
+                sq_err = [(p.r_ui - p.est)**2 for p in preds]
+                rmse = math.sqrt(mean(sq_err))
+                mae = mean(abs_err)
+                results['test_rmse'].append(rmse)
+                results['test_mae'].append(mae)
+                results['fit_time'].append(fit_t)
+                results['test_time'].append(test_t)
+                logger.info(f"Fold {fold_i+1}/{cv}: RMSE={rmse:.4f}, MAE={mae:.4f}, fit_time={fit_t:.3f}s, test_time={test_t:.3f}s")
+
+        mean_rmse = sum(results['test_rmse']) / len(results['test_rmse'])
+        mean_mae = sum(results['test_mae']) / len(results['test_mae'])
+        std_rmse = pd.Series(results['test_rmse']).std() if len(results['test_rmse']) > 1 else 0.0
+        std_mae = pd.Series(results['test_mae']).std() if len(results['test_mae']) > 1 else 0.0
+        logger.info(
+            "CV selesai. RMSE mean=%.4f (std=%.4f), MAE mean=%.4f (std=%.4f)",
+            mean_rmse, std_rmse, mean_mae, std_mae
+        )
+        results['rmse_mean'] = mean_rmse
+        results['mae_mean'] = mean_mae
+        results['rmse_std'] = std_rmse
+        results['mae_std'] = std_mae
+        return results
 
     def fit(self):
         if self.df.empty:

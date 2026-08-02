@@ -1,0 +1,18 @@
+# Virtual environments
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Model artifacts (opsional, tergantung apakah mau di-commit)
+base-model/*.pkl
+
+# Evaluation outputs
+testing/eval_folds_*.csv
+testing/eval_summary_*.json
+
+# OS
+.DS_Store

@@ -1,0 +1,16 @@
+{
+  "k": 30,
+  "cv": 5,
+  "n_users": 300,
+  "n_items": 33,
+  "sparsity": 0.2387878787878788,
+  "rmse_mean": 0.7267917603282965,
+  "rmse_std": 0.05726736165059685,
+  "mae_mean": 0.502573198228394,
+  "mae_std": 0.026978237717057502,
+  "baseline_rmse_mean": 1.0611451593184704,
+  "baseline_mae_mean": 0.7847045385816737,
+  "improvement_rmse": 0.3343533989901739,
+  "improvement_mae": 0.2821313403532797,
+  "fold_rmse": 
+}
